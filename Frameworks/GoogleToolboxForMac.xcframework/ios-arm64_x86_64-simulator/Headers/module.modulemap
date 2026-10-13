@@ -1,0 +1,6 @@
+module GoogleToolboxForMac {
+    header "GTMDefines.h"
+    header "GTMLogger.h"
+    header "GTMNSData+zlib.h"
+    export *
+}
