@@ -1,14 +1,17 @@
 #!/bin/bash
-# Rebuilds everything under Frameworks/ and Resources/ from the CocoaPods cache.
+# Rebuilds everything under Frameworks/ and Resources/.
 #
-# Google ships ML Kit only as CocoaPods (no official SPM), so this script converts the
-# exact pod versions the ShuftiPro NFC SDK was built with into SPM-friendly xcframeworks:
-#   - ML Kit 7.0.0 (GoogleMLKit/TextRecognition) vendored static frameworks
+# Converts the exact dependency versions the ShuftiPro NFC SDK was built with into SPM-friendly xcframeworks:
+#   - ML Kit 7.0.0 (GoogleMLKit/TextRecognition) vendored static frameworks, from the CocoaPods cache
+#     (Google ships ML Kit only as CocoaPods, no official SPM)
 #   - GoogleToolboxForMac 4.2.1 (no official SPM package; GTMLogger is non-ARC so it is precompiled)
 #   - LatinOCRResources.bundle (ML Kit text-recognition models)
+#   - OpenSSL 1.1.2301, from github.com/krzyzanowskim/OpenSSL (iOS slices only, unsigned, bitcode stripped)
+#   - Lottie 4.5.1, from Airbnb's release zip (iOS slices only, checksum verified)
 #
-# Prerequisite: the pods must be in the local CocoaPods cache. If they are not, run
+# Prerequisite: the ML Kit pods must be in the local CocoaPods cache. If they are not, run
 # `pod install` once in any project with `pod 'GoogleMLKit/TextRecognition', '7.0.0'`.
+# OpenSSL and Lottie are downloaded (network access to github.com is required).
 #
 # Usage: ./scripts/build-xcframeworks.sh
 set -euo pipefail
@@ -30,6 +33,12 @@ MLKIT_PODS=(
     "MLImage:1.0.0-beta6"
 )
 GTM_VERSION="4.2.1"
+OPENSSL_TAG="1.1.2301"
+LOTTIE_VERSION="4.5.1"
+LOTTIE_SHA256="4b236af575d08526703919c5cd74d54772730e42b21bde2296bac07ad9ce5cda" # same checksum lottie-spm 4.5.1 uses
+
+# Slices shipped for the dynamic frameworks (OpenSSL, Lottie). macOS/tvOS/visionOS/Catalyst are dropped.
+IOS_SLICES=(ios-arm64 ios-arm64_x86_64-simulator)
 
 pod_dir() {
     local dir
@@ -191,6 +200,58 @@ xcodebuild -create-xcframework \
     -library "$WORK/gtm-iphonesimulator/libGoogleToolboxForMac.a" -headers "$headers" \
     -output "$OUT/GoogleToolboxForMac.xcframework" >/dev/null
 cp "$gtm/LICENSE" "$LIC/GoogleToolboxForMac-LICENSE"
+
+# Copies the iOS slices of a dynamic xcframework into Frameworks/:
+#   - drops every non-iOS slice (and its Info.plist entry)
+#   - drops the vendor's xcframework signature: it covers the removed slices, so Xcode would report
+#     "cannot be validated and may have been compromised". The app's own signing re-signs on embed.
+#   - strips bitcode, which App Store Connect rejects (ITMS-90482)
+copy_ios_slices() {
+    local src="$1" name="$2" dest="$OUT/$2.xcframework"
+    mkdir -p "$dest"
+    for slice in "${IOS_SLICES[@]}"; do
+        [ -d "$src/$slice" ] || { echo "error: $name has no $slice slice" >&2; exit 1; }
+        cp -R "$src/$slice" "$dest/"
+        local binary="$dest/$slice/$name.framework/$name"
+        if otool -l "$binary" | grep -q __LLVM; then
+            xcrun bitcode_strip "$binary" -r -o "$binary"
+        fi
+        if otool -l "$binary" | grep -q __LLVM; then
+            echo "error: bitcode still present in $binary" >&2
+            exit 1
+        fi
+    done
+    python3 -I - "$src/Info.plist" "$dest/Info.plist" "${IOS_SLICES[@]}" <<'PY'
+import plistlib, sys
+src, dest, keep = sys.argv[1], sys.argv[2], set(sys.argv[3:])
+with open(src, "rb") as f:
+    info = plistlib.load(f)
+info["AvailableLibraries"] = [lib for lib in info["AvailableLibraries"] if lib["LibraryIdentifier"] in keep]
+with open(dest, "wb") as f:
+    plistlib.dump(info, f)
+PY
+}
+
+# 4. OpenSSL 1.1.2301 (dynamic). Only the iOS slices are fetched: the tag's macOS slice is missing a signed
+#    file, which is what broke Xcode's signature check on the official package.
+echo "==> OpenSSL $OPENSSL_TAG"
+git clone -q --depth 1 --branch "$OPENSSL_TAG" --filter=blob:none --sparse \
+    https://github.com/krzyzanowskim/OpenSSL.git "$WORK/openssl" 2>/dev/null
+sparse=(/Frameworks/OpenSSL.xcframework/Info.plist /LICENSE.txt)
+for slice in "${IOS_SLICES[@]}"; do sparse+=("/Frameworks/OpenSSL.xcframework/$slice/"); done
+git -C "$WORK/openssl" sparse-checkout set --no-cone "${sparse[@]}"
+copy_ios_slices "$WORK/openssl/Frameworks/OpenSSL.xcframework" OpenSSL
+[ -f "$WORK/openssl/LICENSE.txt" ] && cp "$WORK/openssl/LICENSE.txt" "$LIC/OpenSSL-LICENSE"
+
+# 5. Lottie 4.5.1 (dynamic), the prebuilt xcframework Airbnb publishes for lottie-spm.
+echo "==> Lottie $LOTTIE_VERSION"
+curl -sfL -o "$WORK/Lottie.xcframework.zip" \
+    "https://github.com/airbnb/lottie-ios/releases/download/$LOTTIE_VERSION/Lottie.xcframework.zip"
+actual="$(shasum -a 256 "$WORK/Lottie.xcframework.zip" | cut -d' ' -f1)"
+[ "$actual" = "$LOTTIE_SHA256" ] || { echo "error: Lottie checksum mismatch ($actual)" >&2; exit 1; }
+unzip -q "$WORK/Lottie.xcframework.zip" -d "$WORK/lottie"
+copy_ios_slices "$WORK/lottie/Lottie.xcframework" Lottie
+curl -sfL -o "$LIC/Lottie-LICENSE" "https://raw.githubusercontent.com/airbnb/lottie-ios/$LOTTIE_VERSION/LICENSE" || true
 
 echo "Done. Frameworks:"
 du -sh "$OUT"/*.xcframework "$bundle"

@@ -4,8 +4,8 @@ Swift Package Manager dependencies of the ShuftiPro NFC SDK. It replaces these C
 
 | CocoaPods | SPM |
 |---|---|
-| `OpenSSL-Universal` 1.1.2301 | [krzyzanowskim/OpenSSL](https://github.com/krzyzanowskim/OpenSSL) 3.6.5000 |
-| `lottie-ios` 4.5.1 | [airbnb/lottie-spm](https://github.com/airbnb/lottie-spm) 4.5.1 |
+| `OpenSSL-Universal` 1.1.2301 | `Frameworks/OpenSSL.xcframework` (same 1.1.2301 build, iOS slices only) |
+| `lottie-ios` 4.5.1 | `Frameworks/Lottie.xcframework` (Airbnb's 4.5.1 release, iOS slices only) |
 | `GoogleMLKit/TextRecognition` 7.0.0 | `Frameworks/MLKit*.xcframework` (Google publishes ML Kit only on CocoaPods) |
 
 ## Products
@@ -34,6 +34,8 @@ Link `ShuftiNFCDependencies` to the app target (or depend on it from the ShuftiP
 
 ## Limitations
 
+- **Client apps that already use Lottie or OpenSSL** through their own package get a duplicate module error,
+  because these frameworks are files in this package rather than links to the official packages.
 - **No Apple Silicon simulator.** ML Kit ships `arm64` (device) and `x86_64` (Intel simulator) only.
 - **Versions are pinned** to what ML Kit 7.0.0 resolved under CocoaPods (GoogleUtilities 8.1.2,
   GoogleDataTransport 10.1.1, GTMSessionFetcher 3.5.0, Promises 2.4.1, nanopb 30910, GoogleToolboxForMac 4.2.1).
