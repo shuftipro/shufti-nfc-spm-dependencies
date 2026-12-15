@@ -22,17 +22,19 @@ pod files and repackages them as `.xcframework` folders that SPM can use.
 | `Frameworks/GoogleToolboxForMac.xcframework` | `GoogleToolboxForMac` pod (source code) | Compiles `GTMLogger.m` and `GTMNSData+zlib.m`. It has no official SPM package |
 | `Resources/LatinOCRResources.bundle` | `MLKitTextRecognition` pod's `Resources/LatinOCRResources` | Copies the OCR model files and adds an `Info.plist` |
 | `Frameworks/OpenSSL.xcframework` | [krzyzanowskim/OpenSSL](https://github.com/krzyzanowskim/OpenSSL) tag `1.1.2301` | Downloads only the iOS slices, drops the broken signature, strips bitcode |
-| `Frameworks/Lottie.xcframework` | Airbnb's `Lottie.xcframework.zip` release (the one `lottie-spm` uses) | Downloads it, checks its checksum, keeps only the iOS slices |
 | `Licenses/` | The pods' `NOTICES` / `LICENSE`, OpenSSL and Lottie licenses | Copies them |
 
 Things the script handles for you:
 
 - **Where the files come from.** It reads the ML Kit pods from the CocoaPods cache:
-  `~/Library/Caches/CocoaPods/Pods/Release`. OpenSSL and Lottie are downloaded from GitHub.
-- **Signatures.** OpenSSL and Lottie are shipped unsigned. Their original signatures cover platforms we remove
-  (macOS, tvOS, visionOS), so keeping them would make Xcode report "cannot be validated and may have been
-  compromised". The app's own signing signs them when they are embedded.
-- **Bitcode.** The script strips bitcode from OpenSSL and Lottie and fails if any remains, because App Store
+  `~/Library/Caches/CocoaPods/Pods/Release`. OpenSSL and the Lottie license are downloaded from GitHub.
+- **Signatures.** OpenSSL is shipped unsigned. Its original signature covers platforms we remove
+  (macOS, tvOS, visionOS), so keeping it would make Xcode report "cannot be validated and may have been
+  compromised". The app's own signing signs it when it is embedded.
+  Lottie is **not** built by the script: `Package.swift` depends on `airbnb/lottie-spm`, whose xcframework
+  keeps Airbnb's signature. App Store Connect rejects Lottie without it (ITMS-91065: Missing signature), so
+  never trim or re-sign Lottie.
+- **Bitcode.** The script strips bitcode from OpenSSL and fails if any remains, because App Store
   Connect rejects apps containing bitcode (ITMS-90482).
 - **Missing platform information.** Some ML Kit binaries are missing the platform information that
   `xcodebuild -create-xcframework` needs, so the script writes each xcframework's `Info.plist` itself.
@@ -229,8 +231,8 @@ Updating this package alone changes nothing for clients.
 
 1. In `scripts/build-xcframeworks.sh`, change the version:
    - **OpenSSL:** `OPENSSL_TAG="1.1.2301"` → a tag of https://github.com/krzyzanowskim/OpenSSL
-   - **Lottie:** `LOTTIE_VERSION="4.5.1"` and `LOTTIE_SHA256`. Take the new checksum from the
-     `checksum:` line in `Package.swift` of https://github.com/airbnb/lottie-spm at the same version tag.
+   - **Lottie:** change `exact: "4.5.1"` of `lottie-spm` in `Package.swift`, and `LOTTIE_VERSION` in the
+     script (used only for the license). ShuftiPro must be rebuilt against the new Lottie.
 2. Run `./scripts/build-xcframeworks.sh` (Step 5).
 3. Do Step 8 (test), Step 9 (publish) and Step 10 (use the new version).
 

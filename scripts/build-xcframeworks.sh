@@ -7,11 +7,12 @@
 #   - GoogleToolboxForMac 4.2.1 (no official SPM package; GTMLogger is non-ARC so it is precompiled)
 #   - LatinOCRResources.bundle (ML Kit text-recognition models)
 #   - OpenSSL 1.1.2301, from github.com/krzyzanowskim/OpenSSL (iOS slices only, unsigned, bitcode stripped)
-#   - Lottie 4.5.1, from Airbnb's release zip (iOS slices only, checksum verified)
+#   - Lottie license only. Lottie itself comes from airbnb/lottie-spm (see Package.swift): it must keep
+#     Airbnb's signature for App Store review (ITMS-91065), so it is not repackaged here.
 #
 # Prerequisite: the ML Kit pods must be in the local CocoaPods cache. If they are not, run
 # `pod install` once in any project with `pod 'GoogleMLKit/TextRecognition', '7.0.0'`.
-# OpenSSL and Lottie are downloaded (network access to github.com is required).
+# OpenSSL is downloaded (network access to github.com is required).
 #
 # Usage: ./scripts/build-xcframeworks.sh
 set -euo pipefail
@@ -35,9 +36,8 @@ MLKIT_PODS=(
 GTM_VERSION="4.2.1"
 OPENSSL_TAG="1.1.2301"
 LOTTIE_VERSION="4.5.1"
-LOTTIE_SHA256="4b236af575d08526703919c5cd74d54772730e42b21bde2296bac07ad9ce5cda" # same checksum lottie-spm 4.5.1 uses
 
-# Slices shipped for the dynamic frameworks (OpenSSL, Lottie). macOS/tvOS/visionOS/Catalyst are dropped.
+# Slices shipped for the dynamic framework (OpenSSL). macOS/tvOS/visionOS/Catalyst are dropped.
 IOS_SLICES=(ios-arm64 ios-arm64_x86_64-simulator)
 
 pod_dir() {
@@ -243,14 +243,9 @@ git -C "$WORK/openssl" sparse-checkout set --no-cone "${sparse[@]}"
 copy_ios_slices "$WORK/openssl/Frameworks/OpenSSL.xcframework" OpenSSL
 [ -f "$WORK/openssl/LICENSE.txt" ] && cp "$WORK/openssl/LICENSE.txt" "$LIC/OpenSSL-LICENSE"
 
-# 5. Lottie 4.5.1 (dynamic), the prebuilt xcframework Airbnb publishes for lottie-spm.
-echo "==> Lottie $LOTTIE_VERSION"
-curl -sfL -o "$WORK/Lottie.xcframework.zip" \
-    "https://github.com/airbnb/lottie-ios/releases/download/$LOTTIE_VERSION/Lottie.xcframework.zip"
-actual="$(shasum -a 256 "$WORK/Lottie.xcframework.zip" | cut -d' ' -f1)"
-[ "$actual" = "$LOTTIE_SHA256" ] || { echo "error: Lottie checksum mismatch ($actual)" >&2; exit 1; }
-unzip -q "$WORK/Lottie.xcframework.zip" -d "$WORK/lottie"
-copy_ios_slices "$WORK/lottie/Lottie.xcframework" Lottie
+# 5. Lottie license. The framework itself comes signed from airbnb/lottie-spm (keep LOTTIE_VERSION
+#    equal to the lottie-spm version in Package.swift).
+echo "==> Lottie $LOTTIE_VERSION license"
 curl -sfL -o "$LIC/Lottie-LICENSE" "https://raw.githubusercontent.com/airbnb/lottie-ios/$LOTTIE_VERSION/LICENSE" || true
 
 echo "Done. Frameworks:"
